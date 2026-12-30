@@ -7,7 +7,7 @@
 
 ## 시험
 
-실제로 쓰는 상황 20가지를 휴대폰처럼 따라 해 보는 시험이 `tests/e2e.py`에 있어요. 앱을 고친 뒤에는 이 시험이 모두 통과하는지 확인하고 올려요.
+실제로 쓰는 상황 25가지를 휴대폰처럼 따라 해 보는 시험이 `tests/e2e.py`에 있어요. 앱을 고친 뒤에는 이 시험이 모두 통과하는지 확인하고 올려요.
 
 ```
 pip install playwright && playwright install chromium

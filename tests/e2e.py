@@ -1,4 +1,4 @@
-"""실제로 쓰는 상황을 휴대폰처럼 따라 해 보는 시험 20가지
+"""실제로 쓰는 상황을 휴대폰처럼 따라 해 보는 시험 25가지
 
 준비   pip install playwright && playwright install chromium
 실행   python3 tests/e2e.py             전체
@@ -83,16 +83,23 @@ class Phone:
         s.cdp = getattr(s, 'cdp', None) or await s.ctx.new_cdp_session(s.p)
         await s.cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [{'x': x, 'y': y, 'id': i} for i, x, y in points]})
 
-    async def swipe(s, x, y0, y1):
-        await s.touch('touchStart', [(9, x, y0)])
-        for i in range(1, 9): await s.touch('touchMove', [(9, x, y0 + (y1 - y0) * i / 8)]); await s.wait(16)
-        await s.touch('touchEnd', []); await s.wait(500)
+    async def swipe(s, x, y0, y1): await s.drag(x, y0, x, y1)
+    async def drag(s, x0, y0, x1, y1, up=True):
+        """손가락을 대고 움직인다. up=False면 떼지 않는다."""
+        await s.touch('touchStart', [(9, x0, y0)])
+        for i in range(1, 9): await s.touch('touchMove', [(9, x0 + (x1 - x0) * i / 8, y0 + (y1 - y0) * i / 8)]); await s.wait(16)
+        if up: await s.touch('touchEnd', []); await s.wait(500)
 
     async def keys(s, digits):
         for k in digits: await s.tap(f'.keys [data-k="{k}"]')
 
     async def memo(s, m): await s.p.fill('#memo', m); await s.p.evaluate('document.activeElement.blur()'); await s.wait(250)
-    async def date(s, d): await s.tap('#dt'); await s.p.fill('#d1', d); await s.tap('dialog .cta'); await s.wait(450)
+    async def day(s, d):
+        """날짜 창을 열고 그 달까지 넘긴다. 누를 칸을 돌려준다."""
+        await s.tap('#dt'); await s.wait(100); want = int(d[:4]) * 12 + int(d[5:7])
+        while (gap := want - (lambda t: int(t[0][:-1]) * 12 + int(t[1][:-1]))((await s.text('dialog .step b')).split())): await s.tap(f'[data-a=dm][data-n="{1 if gap > 0 else -1}"]')
+        return f'.cal.pk [data-d="{d}"]'
+    async def date(s, d): await s.tap(await s.day(d)); await s.wait(450)
     async def save(s): await s.tap('#okk'); await s.wait(480)
     async def tab(s, v): await s.tap(f'nav [data-v={v}]'); await s.wait()
     async def back(s): await s.p.go_back(); await s.wait(350)
@@ -148,7 +155,7 @@ def records(*rows):
 
 # 글자가 화면이나 창 밖으로 나가는지, 서로 겹치는지 찾는다. 일부러 줄임표(…)로 자르거나 옆으로 미는 곳은 뺀다
 LOOK = '''()=>{const V=innerWidth,out=[],box=[],root=document.querySelector('dialog[open]')||document.body,w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
-while(w.nextNode()){const n=w.currentNode,e=n.parentElement,name=n.data.trim().slice(0,20);if(!name||!e.checkVisibility()||e.closest('script,style,#toast,.sug,[style*="overflow-x"]'))continue;
+while(w.nextNode()){const n=w.currentNode,e=n.parentElement,name=n.data.trim().slice(0,20);if(!name||!e.checkVisibility()||e.closest('script,style,#toast,.sug,.hs'))continue;
   let cut=null;for(let p=e;p&&p!==document.body;p=p.parentElement)if(getComputedStyle(p).overflowX!=='visible'&&!p.matches('.scr,dialog,#view')){cut=p.getBoundingClientRect();break}
   const r=document.createRange();r.selectNodeContents(n);for(const q of r.getClientRects()){const a=cut?Math.max(q.left,cut.left):q.left,b=cut?Math.min(q.right,cut.right):q.right;if(b-a<1)continue;
     if(a<-1||b>V+1)out.push('화면 밖: '+name);if(root!==document.body&&b>root.getBoundingClientRect().right-8)out.push('창 밖: '+name);
@@ -167,9 +174,9 @@ async def tour(a):
     await a.tap('[data-a=calendar]'); await look('캘린더'); await a.back()
     await a.tap('[data-a=search]'); await a.p.fill('#q', '1'); await look('검색'); await a.back()
     await a.tab('chart'); await look('지출 차트'); await a.tap('[data-k=cg][data-v=n]'); await look('메모별 차트'); await a.tap('[data-k=ct][data-v=i]'); await look('수입 차트')
-    await a.tab('report'); await look('보고서'); await a.tap('[data-v=stats]'); await look('통계'); await a.back(); await a.tap('[data-v=budget]'); await look('예산'); await a.tap('.cta[data-a=bud]'); await look('예산 창'); await esc()
+    await a.tab('report'); await look('보고서'); await a.tap('[data-v=stats]'); await look('통계'); await a.back(); await a.tap('[data-v=budget]'); await look('예산'); await a.tap('[data-a=bud]'); await look('예산 창'); await esc()
     await a.tab('me'); await look('관리'); await a.tap('[data-v=cats]'); await look('분류 관리'); await a.tab('home')
-    await a.tap('.plus'); await a.keys('123456789'); await look('추가'); await a.tap('[data-a=edit]'); await look('분류 편집'); await a.tap('.cats .new'); await look('분류 창'); await esc()
+    await a.tap('[data-a=month]'); await look('월 창'); await esc(); await a.tap('.plus'); await a.keys('123456789'); await look('추가'); await a.tap('#dt'); await look('날짜 창'); await esc(); await a.tap('[data-a=edit]'); await look('분류 편집'); await a.tap('.cats .new'); await look('분류 창'); await esc()
     return list(dict.fromkeys(bad))
 
 
@@ -187,7 +194,7 @@ async def _(a):
 @test('분류 창과 날짜 창의 버튼을 두 번 눌러도 적던 금액은 그대로다')
 async def _(a):
     await a.on(); await a.tap('.plus'); await a.keys('12000'); await a.new_cat('카페'); await a.double('dialog .cta'); same(await a.text('#amt'), '12,000', '분류 저장 뒤 금액')
-    await a.tap('#dt'); await a.p.fill('#d1', '2026-12-24'); await a.double('dialog .cta'); same(await a.form(), {'금액': '12,000', '메모': '', '분류': '카페', '날짜': '12.24'})
+    await a.double(await a.day('2026-12-24')); same(await a.form(), {'금액': '12,000', '메모': '', '분류': '카페', '날짜': '12.24'})
     await a.save(); x, = await a.items(); same((x['a'], x['d'], next(c['n'] for c in await a.cats() if c['id'] == x['c'])), (12000, '2026-12-24', '카페'))
 
 
@@ -258,8 +265,8 @@ async def _(a):
 @test('전세 보증금 같은 억 단위 금액도 모든 화면에서 읽힌다')
 async def _(a):
     await a.on(data={**records(('2026-12-28', 320000000, 'e2', '전세 보증금'), ('2026-12-28', 752345000, 'i0', '보증금 돌려받음'), ('2026-12-29', 12345600, 'e3', '가구'), ('2026-12-29', 1250000, 'e4', '장보기')), **config(budgets={'2026-12': {'total': 350000000, 'cats': {'e2': 330000000}}})})
-    gap = await a.p.evaluate("(()=>{const r=[...document.querySelectorAll('.sum strong')].map(e=>{const g=document.createRange();g.selectNodeContents(e);return g.getBoundingClientRect()});return Math.min(r[1].left-r[0].right,r[2].left-r[1].right)})()")
-    same([] if gap >= 8 else [f'합계 숫자 사이가 {gap:.0f}px뿐이라 한 숫자처럼 보임'], []); same(await tour(a), [])
+    gap = await a.p.evaluate("(()=>{const a=document.querySelector('.sum p small').getBoundingClientRect(),b=document.querySelector('.sum dl').getBoundingClientRect();return b.top>=a.bottom-4?99:b.left-a.right})()")
+    same([] if gap >= 10 else [f'지출과 수입 숫자 사이가 {gap:.0f}px뿐이라 한 숫자처럼 보임'], []); same(await tour(a), [])
 
 
 @test('긴 링크, 이모지, 따옴표가 든 메모도 화면과 엑셀 파일에서 깨지지 않는다')
@@ -286,7 +293,7 @@ async def _(a):
 async def _(a):
     await a.on(data=records(('2026-11-05', 10000, 'e4', '회식'), ('2026-12-06', 20000, 'e4', '회식'), ('2026-12-07', 3000, 'e5', '버스'))); await a.tap('[data-a=search]'); await a.p.keyboard.type('회식'); await a.p.keyboard.press('Enter'); await a.wait()
     same(await a.p.evaluate("document.activeElement.id"), '', '검색 단추를 눌러도 키보드가 안 내려감'); await a.tap('.row', 1); await a.tap('dialog .cta'); await a.wait(); await a.keys('<<<<<15000'); await a.save()
-    same((await a.p.input_value('#q'), await a.texts('.row .amt')), ('회식', ['-20,000', '-15,000']), '고친 뒤 검색 결과'); await a.back(); same((await a.text('.sum button')).split()[1], '12월', '내역 탭의 달')
+    same((await a.p.input_value('#q'), await a.texts('.row .amt')), ('회식', ['-20,000', '-15,000']), '고친 뒤 검색 결과'); await a.back(); same((await a.text('[data-a=month]')).split()[1], '12월', '내역 탭의 달')
 
 
 @test('긴 목록 아래쪽 내역을 고치고 돌아오면 보던 자리다')
@@ -313,13 +320,13 @@ async def _(a):
 
 @test('예산 가운데 숫자만 고치고, 달마다 다른 예산을 쓴다')
 async def _(a):
-    await a.on(); await a.tab('report'); await a.tap('[data-v=budget]'); amount = lambda: a.text('.bud p span:nth-child(2)')
+    await a.on(); await a.tab('report'); await a.tap('[data-v=budget]'); amount = lambda: a.text('.tot')
     async def month(y, m):
         await a.tap('[data-a=month]'); await a.wait(100)
         while int((await a.text('dialog .step b'))[:4]) < y: await a.tap('[data-a=py][data-n="1"]')
         await a.tap(f'[data-a=pm][data-m="{y}-{m:02d}"]'); await a.wait(450)
-    await a.tap('.cta[data-a=bud]'); await a.p.keyboard.type('1200000'); await a.tap('dialog .cta'); await a.wait(450); same(await amount(), '1,200,000')
-    await month(2027, 1); same(await amount(), '1,200,000', '1월은 12월 예산을 이어받음'); await a.tap('.cta[data-a=bud]')
+    await a.tap('[data-a=bud]'); await a.p.keyboard.type('1200000'); await a.tap('dialog .cta'); await a.wait(450); same(await amount(), '1,200,000')
+    await month(2027, 1); same(await amount(), '1,200,000', '1월은 12월 예산을 이어받음'); await a.tap('[data-a=bud]')
     await a.p.evaluate("document.querySelector('#n1').setSelectionRange(3,3)"); await a.p.keyboard.press('Backspace'); await a.p.keyboard.type('5'); same(await a.p.input_value('#n1'), '1,500,000', '2를 5로 고친 금액'); await a.tap('dialog .cta'); await a.wait(450)
     await month(2027, 2); same(await amount(), '1,500,000', '2월'); await a.tap('[data-a=month]'); await a.tap('dialog .cta'); await a.wait(450); same(await amount(), '1,200,000', '12월은 그대로')
 
@@ -361,8 +368,45 @@ async def _(a):
     async def timed(what, limit, job): t = time.time(); await job; t = time.time() - t; slow.extend([f'{what} {t:.1f}초'] if t > limit else [])
     async def reopen(): await a.p.reload(); await a.p.wait_for_selector('.row')
     await timed('열기', 3, reopen()); await a.tap('[data-a=search]'); await timed('검색', 1, a.p.keyboard.type('커피')); await a.back(); before = await screens(); await a.tab('me'); backup = await a.file('json'); await a.ctx.close()
-    await a.on(zone='America/New_York'); await (await a.ctx.new_cdp_session(a.p)).send('Emulation.setCPUThrottlingRate', {'rate': 4}); await a.tab('me'); await timed('백업 불러오기', 15, a.restore(backup)); same(slow, [], '느린 동작'); same(len(await a.items()), 6000); same(await screens(), before, '옮긴 뒤 화면')
-    await a.tab('home'); await a.add('700', '뉴욕'); x = next(x for x in await a.items() if x['n'] == '뉴욕'); same(x['d'], '2026-12-29', '뉴욕의 오늘')
+    await a.on(); await (await a.ctx.new_cdp_session(a.p)).send('Emulation.setCPUThrottlingRate', {'rate': 4}); await a.tab('me'); await timed('백업 불러오기', 15, a.restore(backup)); same(slow, [], '느린 동작'); same(len(await a.items()), 6000); same(await screens(), before, '옮긴 뒤 화면')
+    keep = await a.p.evaluate("Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith('gagyebu:')).map(k=>[k.slice(8),JSON.parse(localStorage[k])]))"); await a.tab('home'); days = await a.texts('.dh b'); total = await a.text('.sum strong'); await a.ctx.close()
+    await a.on(zone='America/New_York', data=keep); same((await a.texts('.dh b'), await a.text('.sum strong')), (days, total), '뉴욕에서 본 날짜와 합계'); await a.add('700', '뉴욕'); x = next(x for x in await a.items() if x['n'] == '뉴욕'); same(x['d'], '2026-12-29', '뉴욕의 오늘')
+
+
+# ───────── 손동작 ─────────
+@test('옆으로 밀면 앞뒤 달로 넘어가고, 목록을 비스듬히 밀 때는 넘어가지 않는다')
+async def _(a):
+    await a.on(data=records(*[('2026-11-%02d' % (i + 1), 1000, 'e4', f'지난달 {i}') for i in range(12)], *[('2026-12-%02d' % (i + 1), 2000, 'e4', f'이번 달 {i}') for i in range(12)])); month = lambda: a.text('[data-a=month]')
+    await a.drag(210, 560, 150, 260); same(await month(), '2026년 12월', '비스듬히 민 뒤'); await a.drag(90, 400, 290, 410); same((await month(), await a.text('.row b')), ('2026년 11월', '지난달 11')); same(await a.p.evaluate("document.querySelector('.scr').scrollTop"), 0, '넘긴 달은 맨 위부터')
+    await a.drag(290, 400, 90, 390); same(await month(), '2026년 12월'); same(await a.visible('dialog'), False, '미는 동안 열린 내역 창'); await a.tab('chart'); await a.tap('[data-k=cp][data-v=y]'); await a.drag(90, 400, 290, 400); same(await month(), '2025년', '연간 차트는 해를 넘김')
+    await a.tab('me'); await a.drag(90, 400, 290, 400); same(await a.title(), '관리')
+
+
+@test('일별 막대를 손가락으로 훑으면 그날 금액을 읽어 주고 달은 넘어가지 않는다')
+async def _(a):
+    await a.on(data=records(('2026-12-01', 50000, 'e4', ''), ('2026-12-20', 30000, 'e4', ''), ('2026-12-30', 700, 'e4', ''))); await a.tab('chart'); await a.p.locator('.tick').scroll_into_view_if_needed(); await a.wait(); same(await a.text('#bt'), '가장 큰 날은 1일, 50,000원')
+    b = await a.p.locator('.bars').bounding_box(); x = lambda d: b['x'] + b['width'] * (d - .5) / 31; y = b['y'] + 60; await a.drag(x(2), y, x(20), y, up=False); same(await a.text('#bt'), '20일, 30,000원', '20일에서 멈췄을 때'); await a.touch('touchEnd', []); await a.wait(400); same(await a.text('[data-a=month]'), '2026년 12월')
+
+
+@test('창은 손잡이를 잡아 내리면 닫히고, 창 안의 빈 곳을 눌러서는 닫히지 않는다')
+async def _(a):
+    await a.on(data=records(('2026-12-01', 50000, 'e4', '점심'))); open_ = lambda: a.visible('dialog'); await a.tap('.row'); await a.wait(450); x, y = await a.center('.grab')
+    await a.drag(x, y, x, y + 40); same(await open_(), True, '조금 내렸다 놓았을 때'); h = await a.p.evaluate('innerHeight'); await a.p.touchscreen.tap(8, h - 12); await a.wait(450); same(await open_(), True, '창 안쪽 가장자리를 눌렀을 때')
+    x, y = await a.center('.grab'); await a.drag(x, y, x, y + 160); same(await open_(), False, '끝까지 내렸을 때'); await a.tap('.row'); await a.wait(450); await a.p.touchscreen.tap(180, 60); await a.wait(450); same(await open_(), False, '창 바깥을 눌렀을 때')
+
+
+@test('캘린더에서 날을 고르고 +를 누르면 그 날짜로 적힌다')
+async def _(a):
+    await a.on(); await a.tap('[data-a=calendar]'); await a.tap('[data-a=day][data-d="2026-12-10"]'); await a.tap('.plus'); await a.wait(); same((await a.form())['날짜'], '12.10'); await a.keys('8000'); await a.save(); same((await a.title(), await a.text('.cal .on span'), await a.text('.row .amt')), ('캘린더', '10', '-8,000'))
+    await a.tap('.plus'); await a.wait(); await a.keys('500'); await a.tap('#dt'); await a.tap('.quick [data-a=dd]', 1); await a.wait(450); same((await a.form())['날짜'], '12.29', '어제'); await a.date('2025-02-28'); same((await a.form())['날짜'], '25.2.28'); await a.save(); same(sorted(x['d'] for x in await a.items()), ['2025-02-28', '2026-12-10']); same(await a.text('[data-a=month]'), '2025년 2월')
+
+
+@test('분류 편집에서 아이콘 한가운데를 누르면 지워지지 않고 바꾸는 창이 열린다')
+async def _(a):
+    await a.on(); await a.tap('.plus'); await a.tap('[data-a=edit]'); await a.wait(450); n = await a.count('.cats .x')
+    for i in range(n):
+        x, y = await a.center('.cats div span', i); await a.p.touchscreen.tap(x, y); await a.wait(300); assert await a.visible('dialog'), f'{i + 1}번째 분류가 지워짐'; await a.p.keyboard.press('Escape'); await a.wait(450)
+    x, y = await a.center('.cats .x i', 2); await a.p.touchscreen.tap(x, y); await a.wait(450); same(await a.count('.cats .x'), n - 1, '−를 누른 뒤 남은 분류')
 
 
 async def main():
